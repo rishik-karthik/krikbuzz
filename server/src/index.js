@@ -1,5 +1,8 @@
 import 'dotenv/config';
 import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import { migrate, getDbMode } from './db/index.js';
@@ -10,6 +13,12 @@ import { attachWebSocketHub, publishMatchEvent } from './ws/hub.js';
 import { generateBallCommentaryAsync, generateInningsSummaryAsync } from './ai/index.js';
 import authRouter from './routes/auth.js';
 import matchesRouter from './routes/matches.js';
+import predictionsRouter, { scoreOverPredictions } from './routes/predictions.js';
+import chatRouter from './routes/chat.js';
+import askRouter from './routes/ask.js';
+import pushRouter, { notifyWicketSubscribers } from './routes/push.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export function createApp() {
   const app = express();
@@ -27,6 +36,20 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/matches', matchesRouter);
+  app.use('/api/matches', predictionsRouter);
+  app.use('/api/matches', chatRouter);
+  app.use('/api/matches', askRouter);
+  app.use('/api/push', pushRouter);
+
+  // Serve built client static assets if present
+  const clientDist = path.resolve(__dirname, '../../client/dist');
+  if (fs.existsSync(clientDist)) {
+    app.use(express.static(clientDist));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/ws')) return next();
+      res.sendFile(path.join(clientDist, 'index.html'));
+    });
+  }
 
   return app;
 }
@@ -39,10 +62,12 @@ export async function startServer(port = Number(process.env.PORT || 3001), { sta
 
   simulator.setHooks({
     onBallCommitted: async (ballPayload) => {
-      // Broadcast ball immediately (<50ms)
       await publishMatchEvent(ballPayload.matchId, ballPayload);
-      // Generate AI commentary asynchronously in the background
       generateBallCommentaryAsync(ballPayload, publishMatchEvent);
+      notifyWicketSubscribers(ballPayload);
+    },
+    onOverCompleted: async (overInfo) => {
+      await scoreOverPredictions(overInfo);
     },
     onInningsEnded: async (info) => {
       generateInningsSummaryAsync(info, publishMatchEvent);
