@@ -34,15 +34,17 @@ export async function computeMatchFacts(matchId = 'demo') {
     const extras = { total: 0, wide: 0, no_ball: 0, bye: 0, leg_bye: 0 };
 
     for (const b of innBalls) {
-      const totalBallRuns = b.runs + b.extras;
+      const bRuns = Number(b.runs);
+      const bExtras = Number(b.extras);
+      const totalBallRuns = bRuns + bExtras;
       totalRuns += totalBallRuns;
-      extras.total += b.extras;
+      extras.total += bExtras;
       if (b.extra_type && extras[b.extra_type] !== undefined) {
-        extras[b.extra_type] += b.extras;
+        extras[b.extra_type] += bExtras;
       }
       if (b.is_legal) legalBalls += 1;
 
-      const overKey = String(b.over_num);
+      const overKey = String(Number(b.over_num));
       overTotals[overKey] = (overTotals[overKey] || 0) + totalBallRuns;
 
       // Batter stats
@@ -59,10 +61,10 @@ export async function computeMatchFacts(matchId = 'demo') {
         };
       }
       const bat = battersMap[b.batter];
-      bat.runs += b.runs;
+      bat.runs += bRuns;
       if (b.extra_type !== 'wide') bat.balls += 1;
-      if (b.runs === 4) bat.fours += 1;
-      if (b.runs === 6) bat.sixes += 1;
+      if (bRuns === 4) bat.fours += 1;
+      if (bRuns === 6) bat.sixes += 1;
       bat.strikeRate = bat.balls > 0 ? ((bat.runs * 100) / bat.balls).toFixed(2) : '0.00';
 
       // Bowler stats

@@ -41,11 +41,11 @@ export async function getLeaderboard(matchId) {
 
   return res.rows.map((row, idx) => ({
     rank: idx + 1,
-    userId: row.userId,
+    userId: Number(row.userId),
     name: row.name,
-    points: row.points,
-    exactHits: row.exactHits,
-    predictionsCount: row.predictionsCount,
+    points: Number(row.points),
+    exactHits: Number(row.exactHits),
+    predictionsCount: Number(row.predictionsCount),
   }));
 }
 
@@ -133,14 +133,14 @@ router.post('/:id/predictions', requireAuth, async (req, res) => {
     const row = insertRes.rows[0];
     return res.status(201).json({
       prediction: {
-        id: row.id,
+        id: Number(row.id),
         matchId: row.match_id,
-        userId: row.user_id,
-        innings: row.innings,
-        over: row.over_num,
+        userId: Number(row.user_id),
+        innings: Number(row.innings),
+        over: Number(row.over_num),
         bucket: row.bucket,
-        points: row.points,
-        scored: row.scored,
+        points: row.points === null ? null : Number(row.points),
+        scored: Boolean(row.scored),
       },
     });
   } catch (err) {

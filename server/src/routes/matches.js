@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getDb } from '../db/index.js';
 import { requireAuth, requireAdmin } from '../auth/index.js';
 import { simulator } from '../cricket/simulator.js';
+import { recordMatchActivity } from '../ai/index.js';
 
 const router = Router();
 
@@ -9,16 +10,16 @@ export function mapBallRow(row) {
   return {
     type: 'ball',
     matchId: row.match_id,
-    seq: row.seq,
-    cycle: row.cycle,
-    innings: row.innings,
-    over: row.over_num,
-    ballInOver: row.ball_in_over,
-    runs: row.runs,
-    extras: row.extras,
+    seq: Number(row.seq),
+    cycle: Number(row.cycle),
+    innings: Number(row.innings),
+    over: Number(row.over_num),
+    ballInOver: Number(row.ball_in_over),
+    runs: Number(row.runs),
+    extras: Number(row.extras),
     extraType: row.extra_type,
-    isLegal: row.is_legal,
-    isWicket: row.is_wicket,
+    isLegal: Boolean(row.is_legal),
+    isWicket: Boolean(row.is_wicket),
     wicketType: row.wicket_type,
     batter: row.batter,
     nonStriker: row.non_striker,
@@ -31,6 +32,7 @@ export function mapBallRow(row) {
 
 router.get('/', async (_req, res) => {
   try {
+    recordMatchActivity('demo');
     const db = getDb();
     const result = await db.query('SELECT * FROM matches ORDER BY id ASC');
     const matches = result.rows.map((m) => ({
@@ -39,9 +41,9 @@ router.get('/', async (_req, res) => {
       teamA: typeof m.team_a === 'string' ? JSON.parse(m.team_a) : m.team_a,
       teamB: typeof m.team_b === 'string' ? JSON.parse(m.team_b) : m.team_b,
       status: m.status,
-      maxOvers: m.max_overs,
-      cycle: m.cycle,
-      lastSeq: m.last_seq,
+      maxOvers: Number(m.max_overs),
+      cycle: Number(m.cycle),
+      lastSeq: Number(m.last_seq),
       scorecard: typeof m.scorecard === 'string' ? JSON.parse(m.scorecard) : m.scorecard,
       updatedAt: m.updated_at,
     }));
@@ -54,6 +56,7 @@ router.get('/', async (_req, res) => {
 
 router.get('/:id/balls', async (req, res) => {
   try {
+    recordMatchActivity(req.params.id);
     const since = Math.max(0, Number.parseInt(req.query.since || '0', 10) || 0);
     const db = getDb();
     const result = await db.query(

@@ -13,7 +13,19 @@ export async function initDb({ databaseUrl = process.env.DATABASE_URL, dataDir }
   if (dbInstance) return dbInstance;
 
   if (databaseUrl) {
-    const pool = new pg.Pool({ connectionString: databaseUrl });
+    let useSsl = false;
+    if (process.env.PGSSLMODE !== 'disable') {
+      try {
+        const { hostname } = new URL(databaseUrl);
+        useSsl = !['localhost', '127.0.0.1', '::1', 'postgres'].includes(hostname);
+      } catch {
+        useSsl = false;
+      }
+    }
+    const pool = new pg.Pool({
+      connectionString: databaseUrl,
+      ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+    });
     await pool.query('SELECT 1');
     dbInstance = {
       mode: 'pg',

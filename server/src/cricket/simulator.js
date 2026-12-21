@@ -85,18 +85,18 @@ class MatchSimulator {
         if (res.rows.length === 0) throw new Error(`Match ${matchId} not found`);
         const match = res.rows[0];
         let scorecard = typeof match.scorecard === 'string' ? JSON.parse(match.scorecard) : match.scorecard;
-        let cycle = match.cycle;
+        let cycle = Number(match.cycle);
 
         // If previous cycle ended, start a fresh cycle while keeping last_seq strictly monotonic!
         if (scorecard.status === 'completed') {
           cycle += 1;
-          scorecard = createInitialScorecard(match.max_overs, DEFAULT_TEAMS.teamA, DEFAULT_TEAMS.teamB);
+          scorecard = createInitialScorecard(Number(match.max_overs), DEFAULT_TEAMS.teamA, DEFAULT_TEAMS.teamB);
           await tx.query('DELETE FROM predictions WHERE match_id = $1', [matchId]);
         }
 
         const event = forcedEvent || pickRandomOutcome();
         const transition = applyBall(scorecard, event, DEFAULT_TEAMS);
-        const nextSeq = match.last_seq + 1;
+        const nextSeq = Number(match.last_seq) + 1;
         const ball = transition.ballRecord;
         const initialCommentary = quickFallbackCommentary(ball);
         const timestamp = new Date().toISOString();

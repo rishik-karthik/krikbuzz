@@ -60,10 +60,14 @@ export async function startServer(port = Number(process.env.PORT || 3001), { sta
   await seedAdmin();
   await simulator.ensureDemoMatch();
 
+  let wsHub = null;
+
   simulator.setHooks({
     onBallCommitted: async (ballPayload) => {
       await publishMatchEvent(ballPayload.matchId, ballPayload);
-      generateBallCommentaryAsync(ballPayload, publishMatchEvent);
+      generateBallCommentaryAsync(ballPayload, publishMatchEvent, (id) =>
+        wsHub ? wsHub.getActiveClientCount(id) : 0
+      );
       notifyWicketSubscribers(ballPayload);
     },
     onOverCompleted: async (overInfo) => {
@@ -76,7 +80,7 @@ export async function startServer(port = Number(process.env.PORT || 3001), { sta
 
   const app = createApp();
   const server = http.createServer(app);
-  const wsHub = attachWebSocketHub(server);
+  wsHub = attachWebSocketHub(server);
 
   await new Promise((resolve) => {
     server.listen(port, resolve);

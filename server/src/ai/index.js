@@ -1,7 +1,18 @@
 import { getDb } from '../db/index.js';
 import { computeMatchFacts } from './facts.js';
 
-const LLM_TIMEOUT_MS = 3500;
+const LLM_TIMEOUT_MS = 2500;
+const IDLE_WINDOW_MS = 120_000;
+const lastMatchActivity = new Map();
+
+export function recordMatchActivity(matchId = 'demo') {
+  lastMatchActivity.set(matchId, Date.now());
+}
+
+export function isMatchRecentlyActive(matchId = 'demo', windowMs = IDLE_WINDOW_MS) {
+  const ts = lastMatchActivity.get(matchId);
+  return typeof ts === 'number' && Date.now() - ts <= windowMs;
+}
 
 export async function callLLM(systemPrompt, userPrompt) {
   const geminiKey = process.env.GEMINI_API_KEY;
@@ -115,25 +126,33 @@ export function deterministicBallCommentary(ball) {
   return `Smart rotation: ${ball.batter} works ${ball.bowler} for ${ball.runs} run${ball.runs > 1 ? 's' : ''} ${scoreTag}.`;
 }
 
-export function generateBallCommentaryAsync(ballPayload, publishFn) {
+export function generateBallCommentaryAsync(ballPayload, publishFn, getActiveClientCountFn = null) {
   setImmediate(async () => {
     try {
-      const systemPrompt =
-        'You are a live cricket TV commentator. Write ONE punchy sentence (max 22 words) describing ONLY this ball. Do not invent any player stats or facts not in the JSON.';
-      const userPrompt = JSON.stringify({
-        over: ballPayload.over,
-        ballInOver: ballPayload.ballInOver,
-        batter: ballPayload.batter,
-        bowler: ballPayload.bowler,
-        runs: ballPayload.runs,
-        extras: ballPayload.extras,
-        extraType: ballPayload.extraType,
-        isWicket: ballPayload.isWicket,
-        wicketType: ballPayload.wicketType,
-      });
+      const hasWsClients = getActiveClientCountFn ? getActiveClientCountFn(ballPayload.matchId) > 0 : false;
+      const recentlyActive = isMatchRecentlyActive(ballPayload.matchId);
 
-      const aiText = await callLLM(systemPrompt, userPrompt);
-      const commentary = aiText || deterministicBallCommentary(ballPayload);
+      let commentary = null;
+      if (hasWsClients || recentlyActive) {
+        const systemPrompt =
+          'You are a live cricket TV commentator. Write ONE punchy sentence (max 22 words) describing ONLY this ball. Do not invent any player stats or facts not in the JSON.';
+        const userPrompt = JSON.stringify({
+          over: ballPayload.over,
+          ballInOver: ballPayload.ballInOver,
+          batter: ballPayload.batter,
+          bowler: ballPayload.bowler,
+          runs: ballPayload.runs,
+          extras: ballPayload.extras,
+          extraType: ballPayload.extraType,
+          isWicket: ballPayload.isWicket,
+          wicketType: ballPayload.wicketType,
+        });
+        commentary = await callLLM(systemPrompt, userPrompt);
+      }
+
+      if (!commentary) {
+        commentary = deterministicBallCommentary(ballPayload);
+      }
 
       const db = getDb();
       await db.query(

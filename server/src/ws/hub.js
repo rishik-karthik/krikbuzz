@@ -78,6 +78,11 @@ export function attachWebSocketHub(httpServer) {
     };
 
     // Step 1: Immediately subscribe in BUFFERING mode before querying DB
+    ws.isAlive = true;
+    ws.on('pong', () => {
+      ws.isAlive = true;
+    });
+
     await ensureChannelSubscribed(matchId);
     const clients = channelSubscriptions.get(matchId);
     clients.add(ctx);
@@ -121,15 +126,21 @@ export function attachWebSocketHub(httpServer) {
 
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
+      if (ws.isAlive === false) {
+        ws.terminate();
+        continue;
+      }
+      ws.isAlive = false;
       if (ws.readyState === WebSocket.OPEN) {
         ws.ping();
       }
     }
-  }, 30_000);
+  }, 25_000);
   if (heartbeat.unref) heartbeat.unref();
 
   return {
     wss,
+    getActiveClientCount: (matchId = 'demo') => channelSubscriptions.get(matchId)?.size || 0,
     close: async () => {
       clearInterval(heartbeat);
       for (const unsub of redisUnsubs.values()) {

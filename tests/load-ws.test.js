@@ -5,6 +5,8 @@ import { closeDb } from '../server/src/db/index.js';
 import { closeRedis } from '../server/src/redis/index.js';
 import { simulator } from '../server/src/cricket/simulator.js';
 
+const emitTimestamps = new Map();
+
 function percentile(sorted, p) {
   if (sorted.length === 0) return 0;
   const idx = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
@@ -31,8 +33,6 @@ async function openClient(url) {
   });
 }
 
-const emitTimestamps = new Map();
-
 async function waitUntil(fn, timeoutMs = 5000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -43,24 +43,69 @@ async function waitUntil(fn, timeoutMs = 5000) {
 }
 
 async function run() {
-  const { server, wsHub } = await startServer(0, { startSimulator: false });
-  const { port } = server.address();
-  const wsUrl = `ws://127.0.0.1:${port}/ws?matchId=demo&since=0`;
+  const targetUrl = process.env.TARGET_URL ? process.env.TARGET_URL.replace(/\/$/, '') : null;
+  let server = null;
+  let wsHub = null;
+  let baseUrl = targetUrl;
+  let adminToken = null;
+
+  if (!targetUrl) {
+    const started = await startServer(0, { startSimulator: false });
+    server = started.server;
+    wsHub = started.wsHub;
+    const { port } = server.address();
+    baseUrl = `http://127.0.0.1:${port}`;
+  } else {
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: process.env.ADMIN_EMAIL || 'admin@krikbuzz.live',
+        password: process.env.ADMIN_PASSWORD || 'Admin@12345',
+      }),
+    });
+    assert.equal(loginRes.status, 200, 'Admin login failed on TARGET_URL');
+    adminToken = (await loginRes.json()).token;
+  }
+
+  const matchesRes = await fetch(`${baseUrl}/api/matches`);
+  assert.equal(matchesRes.status, 200);
+  const { matches } = await matchesRes.json();
+  const demo = matches.find((m) => m.id === 'demo');
+  const startSeq = Number(demo?.lastSeq || 0);
+
+  const wsOrigin = baseUrl.replace(/^http/, 'ws');
+  const wsUrl = `${wsOrigin}/ws?matchId=demo&since=${startSeq}`;
+
+  const emitBall = async (runs = 1) => {
+    if (!targetUrl) {
+      const b = await simulator.stepMatch('demo', { runs, isWicket: false });
+      return b.seq;
+    }
+    const res = await fetch(`${baseUrl}/api/matches/demo/simulate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ action: 'next_ball' }),
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    return data.result.seq;
+  };
 
   try {
     console.log(`[LoadTest] Connecting 50 concurrent WebSocket clients to ${wsUrl}...`);
     const clients = await Promise.all(Array.from({ length: 50 }, () => openClient(wsUrl)));
     console.log('[LoadTest] All 50 clients connected.');
 
-    // Emit 5 balls and measure broadcast latency across all 50 clients
     const totalInitialBalls = 5;
     for (let i = 1; i <= totalInitialBalls; i++) {
-      emitTimestamps.set(i, Date.now());
-      await simulator.stepMatch('demo', { runs: i % 4, isWicket: false });
+      const expectedSeq = startSeq + i;
+      emitTimestamps.set(expectedSeq, Date.now());
+      await emitBall(i % 4);
       await new Promise((r) => setTimeout(r, 150));
     }
 
-    await waitUntil(() => clients.every((c) => c.balls.length >= totalInitialBalls), 5000);
+    await waitUntil(() => clients.every((c) => c.balls.length >= totalInitialBalls), 8000);
 
     const allLatencies = clients.flatMap((c) => c.latencies).sort((a, b) => a - b);
     const min = allLatencies[0];
@@ -74,7 +119,6 @@ async function run() {
     );
     assert(max < 1000, `Expected max latency < 1000ms, got ${max}ms`);
 
-    // Disconnect 10 clients for 10 seconds while balls are emitted
     const disconnected = clients.slice(0, 10);
     const lastSeqBeforeDrop = disconnected[0].balls[disconnected[0].balls.length - 1].seq;
     for (const c of disconnected) {
@@ -85,20 +129,20 @@ async function run() {
     const missedCount = 3;
     for (let i = 0; i < missedCount; i++) {
       await new Promise((r) => setTimeout(r, 3300));
-      await simulator.stepMatch('demo', { runs: 2, isWicket: false });
+      await emitBall(2);
     }
 
     const expectedFinalSeq = lastSeqBeforeDrop + missedCount;
-    const reconnectUrl = `ws://127.0.0.1:${port}/ws?matchId=demo&since=${lastSeqBeforeDrop}`;
+    const reconnectUrl = `${wsOrigin}/ws?matchId=demo&since=${lastSeqBeforeDrop}`;
     const reconnected = await Promise.all(Array.from({ length: 10 }, () => openClient(reconnectUrl)));
 
-    await waitUntil(() => reconnected.every((c) => c.balls.length >= missedCount), 5000);
+    await waitUntil(() => reconnected.every((c) => c.balls.length >= missedCount), 8000);
 
     for (const c of reconnected) {
       const seqs = c.balls.map((b) => b.seq);
       assert.equal(seqs.length, missedCount, `Expected ${missedCount} replayed balls, got ${seqs.length}`);
       for (let i = 0; i < seqs.length; i++) {
-        assert.equal(seqs[i], lastSeqBeforeDrop + 1 + i, `Expected strict ascending seq without gaps/dupes`);
+        assert.equal(seqs[i], lastSeqBeforeDrop + 1 + i, 'Expected strict ascending seq without gaps/dupes');
       }
       assert.equal(seqs[seqs.length - 1], expectedFinalSeq);
       c.ws.close();
@@ -110,11 +154,13 @@ async function run() {
 
     console.log('[LoadTest] Reconnect replay passed: 0 missed balls, 0 duplicates, strict ascending seq.');
   } finally {
-    simulator.stop();
-    await wsHub.close();
-    await new Promise((resolve) => server.close(resolve));
-    await closeRedis();
-    await closeDb();
+    if (!targetUrl) {
+      simulator.stop();
+      await wsHub.close();
+      await new Promise((resolve) => server.close(resolve));
+      await closeRedis();
+      await closeDb();
+    }
   }
 }
 
