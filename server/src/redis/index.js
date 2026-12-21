@@ -106,6 +106,19 @@ export function resetMemoryRateLimits() {
   memoryRateWindows.clear();
 }
 
+/**
+ * Distributed lock for the demo match simulator so only one API instance emits a ball per tick.
+ * Returns true if acquired (or if running in single-node memory mode).
+ */
+export async function acquireSimulatorLock(matchId = 'demo', ttlMs = 2500) {
+  if (redisMode === 'redis' && pubClient) {
+    const instanceId = process.env.INSTANCE_ID || `pid-${process.pid}`;
+    const res = await pubClient.set(`krikbuzz:sim:lock:${matchId}`, instanceId, 'PX', ttlMs, 'NX');
+    return res === 'OK';
+  }
+  return true;
+}
+
 export async function closeRedis() {
   if (pubClient) {
     await pubClient.quit().catch(() => {});

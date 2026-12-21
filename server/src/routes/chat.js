@@ -72,20 +72,20 @@ router.post('/:id/chat', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Message exceeds 500 character limit' });
     }
 
+    const moderation = await moderateMessage(cleanText);
+    if (moderation.blocked) {
+      return res.status(422).json({
+        error: 'Message blocked by moderation',
+        reason: moderation.reason,
+      });
+    }
+
     // Sliding window rate limit: 5 messages per 10 seconds per user
     const rate = await checkRateLimit(`chat:${matchId}:${req.user.id}`, 5, 10_000);
     if (!rate.allowed) {
       return res.status(429).json({
         error: 'Rate limit exceeded: max 5 messages per 10 seconds',
         retryAfterMs: rate.retryAfterMs,
-      });
-    }
-
-    const moderation = await moderateMessage(cleanText);
-    if (moderation.blocked) {
-      return res.status(422).json({
-        error: 'Message blocked by moderation',
-        reason: moderation.reason,
       });
     }
 

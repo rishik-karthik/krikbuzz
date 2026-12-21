@@ -1,4 +1,5 @@
 import { getDb } from '../db/index.js';
+import { acquireSimulatorLock } from '../redis/index.js';
 import { DEFAULT_TEAMS, createInitialScorecard, applyBall } from './engine.js';
 
 const BALL_OUTCOMES = [
@@ -254,13 +255,17 @@ class MatchSimulator {
 
   start(intervalMs = 3000) {
     if (this.timer) return;
-    if (process.env.ENABLE_SIMULATOR === 'false') return;
+    if (process.env.RUN_SIMULATOR === 'false' || process.env.ENABLE_SIMULATOR === 'false') return;
 
-    this.timer = setInterval(() => {
+    this.timer = setInterval(async () => {
       if (this.paused) return;
-      this.stepMatch('demo').catch((err) => {
+      try {
+        const locked = await acquireSimulatorLock('demo', Math.max(1000, intervalMs - 500));
+        if (!locked) return;
+        await this.stepMatch('demo');
+      } catch (err) {
         console.error('[Simulator] Error emitting ball:', err);
-      });
+      }
     }, intervalMs);
     if (this.timer.unref) this.timer.unref();
   }

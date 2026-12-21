@@ -13,7 +13,8 @@
     "build": "npm run build --workspace=client",
     "start": "npm run start --workspace=server",
     "test": "vitest run",
-    "test:load": "node tests/load-ws.test.js"
+    "test:load": "node tests/load-ws.test.js",
+    "test:g1": "node tests/cross-instance.test.js"
   },
   "devDependencies": {
     "vitest": "^3.0.0"

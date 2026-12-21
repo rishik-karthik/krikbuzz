@@ -72,5 +72,11 @@ describe('WebSocket Hub, Replay & Async AI Commentary', () => {
     const balls2 = msgs2.filter((m) => m.type === 'ball');
     expect(balls2.map((b) => b.seq)).toEqual([3, 4]);
     ws2.close();
+
+    // Connect without &since= parameter -> defaults to since=0 cleanly
+    const { ws: ws3, messages: msgs3 } = await connectWs(`${wsBase}?matchId=demo`);
+    await waitFor(() => msgs3.filter((m) => m.type === 'ball').length >= 4);
+    expect(msgs3.filter((m) => m.type === 'ball').map((b) => b.seq)).toEqual([1, 2, 3, 4]);
+    ws3.close();
   });
 });

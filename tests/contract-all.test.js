@@ -127,11 +127,11 @@ describe('Full API Contract: Predictions, Leaderboard, Chat Moderation, Grounded
     expect(leaderboard[2].points).toBe(3);
   });
 
-  it('enforces chat moderation (422) and sliding-window rate limit (429)', async () => {
-    // Abusive message -> 422 and NOT persisted
+  it('enforces chat moderation (422) and sliding-window rate limit (429) for the same user', async () => {
+    // Abusive message -> 422 and NOT persisted, and does not consume valid-message quota
     const toxic = await fetch(`${baseUrl}/api/matches/demo/chat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${fan2Token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${fan1Token}` },
       body: JSON.stringify({ text: 'you are a fucking idiot' }),
     });
     expect(toxic.status).toBe(422);
@@ -174,6 +174,19 @@ describe('Full API Contract: Predictions, Leaderboard, Chat Moderation, Grounded
     expect(weatherRes.status).toBe(200);
     const weatherData = await weatherRes.json();
     expect(weatherData.refused).toBe(true);
+
+    // Optional auth: both /ask and /leaderboard must also succeed WITH an Authorization header
+    const authAsk = await fetch(`${baseUrl}/api/matches/demo/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${fan1Token}` },
+      body: JSON.stringify({ question: 'What is the current score?' }),
+    });
+    expect(authAsk.status).toBe(200);
+
+    const authLb = await fetch(`${baseUrl}/api/matches/demo/leaderboard`, {
+      headers: { Authorization: `Bearer ${fan1Token}` },
+    });
+    expect(authLb.status).toBe(200);
   });
 
   it('serves VAPID public key and stores push subscriptions', async () => {
