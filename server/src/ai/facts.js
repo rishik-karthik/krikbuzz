@@ -1,5 +1,7 @@
 import { getDb } from '../db/index.js';
 import { formatOvers, calcRunRate } from '../cricket/engine.js';
+import { getCachedCalibrationStats } from '../cricket/historicalData.js';
+import { computeWinProbability } from '../cricket/winPredictor.js';
 
 /**
  * Deterministically compute verified MatchFacts directly from PostgreSQL ball rows.
@@ -163,15 +165,16 @@ export async function computeMatchFacts(matchId = 'demo') {
   return {
     matchId: match.id,
     title: match.title,
-    cycle: match.cycle,
+    cycle: Number(match.cycle),
     status: scorecard.status,
     result: scorecard.result,
-    currentInnings: scorecard.currentInnings,
-    maxOvers: match.max_overs,
+    currentInnings: Number(scorecard.currentInnings),
+    maxOvers: Number(match.max_overs),
     totalBallsRecorded: balls.length,
     activeInnings,
     innings1,
     innings2,
     last6Balls,
+    winProbability: computeWinProbability(scorecard, getCachedCalibrationStats(), last6Balls, null, false),
   };
 }

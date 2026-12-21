@@ -1,6 +1,8 @@
 import { getDb } from '../db/index.js';
 import { acquireSimulatorLock } from '../redis/index.js';
 import { DEFAULT_TEAMS, createInitialScorecard, applyBall } from './engine.js';
+import { getCachedCalibrationStats, recordCompletedMatchCycle } from './historicalData.js';
+import { computeWinProbability } from './winPredictor.js';
 
 const BALL_OUTCOMES = [
   { weight: 28, runs: 0, extraType: null, isWicket: false },
@@ -95,11 +97,26 @@ class MatchSimulator {
         }
 
         const event = forcedEvent || pickRandomOutcome();
+        const prevWin = computeWinProbability(scorecard, getCachedCalibrationStats(), [], null, false);
         const transition = applyBall(scorecard, event, DEFAULT_TEAMS);
         const nextSeq = Number(match.last_seq) + 1;
         const ball = transition.ballRecord;
         const initialCommentary = quickFallbackCommentary(ball);
         const timestamp = new Date().toISOString();
+        const activeInn =
+          transition.nextScorecard.currentInnings === 2 && transition.nextScorecard.innings2
+            ? transition.nextScorecard.innings2
+            : transition.nextScorecard.innings1;
+        const prevPctForSameTeam =
+          prevWin.battingTeam === activeInn.battingTeam
+            ? prevWin.battingTeamWinPct
+            : 100 - prevWin.battingTeamWinPct;
+        const winProbability = computeWinProbability(
+          transition.nextScorecard,
+          getCachedCalibrationStats(),
+          activeInn.recentBalls,
+          prevPctForSameTeam
+        );
 
         await tx.query(
           `INSERT INTO balls (
@@ -157,6 +174,7 @@ class MatchSimulator {
             nonStriker: ball.nonStriker,
             bowler: ball.bowler,
             scorecard: transition.nextScorecard,
+            winProbability,
             commentary: initialCommentary,
             timestamp,
           },
@@ -164,6 +182,9 @@ class MatchSimulator {
       });
 
       if (txResult) {
+        if (txResult.transition.matchEnded) {
+          recordCompletedMatchCycle(txResult.transition.nextScorecard);
+        }
         if (this.hooks.onBallCommitted) {
           await this.hooks.onBallCommitted(txResult.ballPayload);
         }

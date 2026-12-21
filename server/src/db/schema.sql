@@ -86,3 +86,15 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   keys JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS historical_matches (
+  id SERIAL PRIMARY KEY,
+  source TEXT NOT NULL DEFAULT 't20_archive',
+  max_overs INT NOT NULL DEFAULT 20,
+  innings1_runs INT NOT NULL,
+  innings1_wickets INT NOT NULL,
+  innings2_runs INT NOT NULL,
+  innings2_wickets INT NOT NULL,
+  winner TEXT NOT NULL CHECK (winner IN ('batting_first', 'chasing', 'tie')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

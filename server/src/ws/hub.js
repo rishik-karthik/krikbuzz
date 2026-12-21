@@ -1,7 +1,8 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { getDb } from '../db/index.js';
-import { publishEvent, subscribeChannel } from '../redis/index.js';
+import { publishEvent, subscribeChannel, checkRateLimit } from '../redis/index.js';
 import { mapBallRow } from '../routes/matches.js';
+import { enqueueReaction, VALID_REACTIONS } from '../routes/reactions.js';
 
 export function matchChannel(matchId) {
   return `match:${matchId}`;
@@ -86,6 +87,21 @@ export function attachWebSocketHub(httpServer) {
     await ensureChannelSubscribed(matchId);
     const clients = channelSubscriptions.get(matchId);
     clients.add(ctx);
+
+    const socketId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    ws.on('message', async (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString());
+        if (msg?.type === 'reaction' && VALID_REACTIONS.includes(msg.reaction)) {
+          const rate = await checkRateLimit(`react:${matchId}:ws:${socketId}`, 15, 10_000);
+          if (rate.allowed) {
+            enqueueReaction(matchId, msg.reaction);
+          }
+        }
+      } catch {
+        // Ignore malformed client WS messages
+      }
+    });
 
     ws.on('close', () => {
       clients.delete(ctx);

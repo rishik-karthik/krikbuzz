@@ -6,6 +6,8 @@ import { PredictionsPanel } from './components/PredictionsPanel.jsx';
 import { ChatPanel } from './components/ChatPanel.jsx';
 import { AskPanel } from './components/AskPanel.jsx';
 import { AuthModal } from './components/AuthModal.jsx';
+import { WinPredictorCard } from './components/WinPredictorCard.jsx';
+import { StadiumPulseBar } from './components/StadiumPulseBar.jsx';
 import { loadOfflineSnapshot, saveOfflineSnapshot } from './utils/offlineCache.js';
 import { enableWicketPushAlerts } from './utils/pushNotifications.js';
 
@@ -14,6 +16,10 @@ const MATCH_ID = 'demo';
 export default function App() {
   const [match, setMatch] = useState(null);
   const [scorecard, setScorecard] = useState(null);
+  const [winProbability, setWinProbability] = useState(null);
+  const [winTimeline, setWinTimeline] = useState([]);
+  const [reactionCounts, setReactionCounts] = useState({ fire: 0, wicket: 0, clap: 0, six: 0 });
+  const [hypeScore, setHypeScore] = useState(0);
   const [balls, setBalls] = useState([]);
   const [chatMessages, setChatMessages] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
@@ -51,10 +57,11 @@ export default function App() {
 
   const hydrateInitialData = useCallback(async () => {
     try {
-      const [mRes, cRes, lRes] = await Promise.all([
+      const [mRes, cRes, lRes, wpRes] = await Promise.all([
         fetch('/api/matches'),
         fetch(`/api/matches/${MATCH_ID}/chat`),
         fetch(`/api/matches/${MATCH_ID}/leaderboard`),
+        fetch(`/api/matches/${MATCH_ID}/win-probability`),
       ]);
       if (mRes.ok) {
         const { matches } = await mRes.json();
@@ -62,7 +69,13 @@ export default function App() {
         if (demo) {
           setMatch(demo);
           setScorecard(demo.scorecard);
+          if (demo.winProbability) setWinProbability(demo.winProbability);
         }
+      }
+      if (wpRes.ok) {
+        const wpData = await wpRes.json();
+        setWinProbability(wpData);
+        if (Array.isArray(wpData.timeline)) setWinTimeline(wpData.timeline);
       }
       if (cRes.ok) {
         const { messages } = await cRes.json();
@@ -126,6 +139,24 @@ export default function App() {
             lastSeqRef.current = data.seq;
           }
           setScorecard(data.scorecard);
+          if (data.winProbability) {
+            setWinProbability(data.winProbability);
+            setWinTimeline((prev) => {
+              if (prev.some((pt) => pt.seq === data.seq)) return prev;
+              return [
+                ...prev.slice(-119),
+                {
+                  seq: data.seq,
+                  overLabel: `${data.over - 1}.${data.ballInOver}`,
+                  battingTeam: data.winProbability.battingTeam,
+                  battingTeamWinPct: data.winProbability.battingTeamWinPct,
+                  delta: data.winProbability.deltaFromPrevBall,
+                  isWicket: data.isWicket,
+                  runs: data.runs + data.extras,
+                },
+              ];
+            });
+          }
           setBalls((prev) => {
             if (prev.some((b) => b.seq === data.seq)) return prev;
             const next = [...prev, data].slice(-120);
@@ -148,6 +179,14 @@ export default function App() {
           setLeaderboard(data.leaderboard || []);
         } else if (data.type === 'innings_summary') {
           setInningsSummary(data);
+        } else if (data.type === 'reaction_batch') {
+          setReactionCounts((prev) => ({
+            fire: prev.fire + (data.counts?.fire || 0),
+            wicket: prev.wicket + (data.counts?.wicket || 0),
+            clap: prev.clap + (data.counts?.clap || 0),
+            six: prev.six + (data.counts?.six || 0),
+          }));
+          setHypeScore(data.hypeScore ?? 0);
         }
       };
 
@@ -253,11 +292,31 @@ export default function App() {
     });
   };
 
+  const handleReaction = async (reactionType) => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'reaction', reaction: reactionType }));
+      return;
+    }
+    try {
+      await fetch(`/api/matches/${MATCH_ID}/reactions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(auth.token ? { Authorization: `Bearer ${auth.token}` } : {}),
+        },
+        body: JSON.stringify({ type: reactionType }),
+      });
+    } catch {
+      // ignore reaction network error
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#070b14] pb-20 text-slate-100 md:pb-8">
       <ScoreboardHeader
         match={match}
         scorecard={scorecard}
+        winProbability={winProbability}
         connStatus={connStatus}
         user={auth.user}
         alertsEnabled={alertsEnabled}
@@ -290,9 +349,16 @@ export default function App() {
       )}
 
       {/* Main Content: Multi-panel on Desktop, Tabbed on Mobile */}
-      <main className="mx-auto max-w-6xl px-4 pt-4">
+      <main className="mx-auto max-w-6xl space-y-4 px-4 pt-4">
+        <StadiumPulseBar
+          reactionCounts={reactionCounts}
+          hypeScore={hypeScore}
+          onReact={handleReaction}
+        />
+
         <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-          <section className={`${activeTab === 'feed' ? 'block' : 'hidden'} md:col-span-5 md:block`}>
+          <section className={`${activeTab === 'feed' ? 'block' : 'hidden'} space-y-4 md:col-span-5 md:block`}>
+            <WinPredictorCard winProbability={winProbability} timeline={winTimeline} />
             <BallFeed balls={balls} scorecard={scorecard} inningsSummary={inningsSummary} />
           </section>
 

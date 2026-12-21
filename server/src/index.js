@@ -9,6 +9,7 @@ import { migrate, getDbMode } from './db/index.js';
 import { initRedis, getRedisMode } from './redis/index.js';
 import { seedAdmin } from './auth/index.js';
 import { simulator } from './cricket/simulator.js';
+import { seedHistoricalMatches } from './cricket/historicalData.js';
 import { attachWebSocketHub, publishMatchEvent } from './ws/hub.js';
 import { generateBallCommentaryAsync, generateInningsSummaryAsync } from './ai/index.js';
 import authRouter from './routes/auth.js';
@@ -17,6 +18,7 @@ import predictionsRouter, { scoreOverPredictions } from './routes/predictions.js
 import chatRouter from './routes/chat.js';
 import askRouter from './routes/ask.js';
 import pushRouter, { notifyWicketSubscribers } from './routes/push.js';
+import reactionsRouter from './routes/reactions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -39,6 +41,7 @@ export function createApp() {
   app.use('/api/matches', predictionsRouter);
   app.use('/api/matches', chatRouter);
   app.use('/api/matches', askRouter);
+  app.use('/api/matches', reactionsRouter);
   app.use('/api/push', pushRouter);
 
   // Serve built client static assets if present
@@ -58,6 +61,7 @@ export async function startServer(port = Number(process.env.PORT || 3001), { sta
   await migrate();
   await initRedis();
   await seedAdmin();
+  await seedHistoricalMatches();
   await simulator.ensureDemoMatch();
 
   let wsHub = null;

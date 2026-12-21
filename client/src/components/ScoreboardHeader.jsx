@@ -4,6 +4,7 @@ import { Bell, BellRing, Radio, WifiOff, RefreshCw, LogIn, LogOut, Shield } from
 export function ScoreboardHeader({
   match,
   scorecard,
+  winProbability,
   connStatus,
   user,
   alertsEnabled,
@@ -141,6 +142,37 @@ export function ScoreboardHeader({
           {scorecard?.result && (
             <div className="mt-2 rounded-lg bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300">
               {scorecard.result} (Next match cycle starting automatically)
+            </div>
+          )}
+
+          {winProbability && (
+            <div className="mt-2.5 border-t border-slate-800/80 pt-2">
+              <div className="mb-1 flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-emerald-300">
+                  {winProbability.battingTeam} {winProbability.battingTeamWinPct}%
+                  {winProbability.deltaFromPrevBall !== 0 && (
+                    <span className={`ml-1.5 ${winProbability.deltaFromPrevBall > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {winProbability.deltaFromPrevBall > 0
+                        ? `▲ +${winProbability.deltaFromPrevBall}%`
+                        : `▼ ${winProbability.deltaFromPrevBall}%`}
+                    </span>
+                  )}
+                </span>
+                <span className="text-[10px] uppercase tracking-wider text-slate-500">Win Probability</span>
+                <span className="font-semibold text-sky-300">
+                  {winProbability.bowlingTeamWinPct}% {winProbability.bowlingTeam}
+                </span>
+              </div>
+              <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="bg-emerald-500 transition-all duration-500"
+                  style={{ width: `${winProbability.battingTeamWinPct}%` }}
+                />
+                <div
+                  className="bg-sky-500 transition-all duration-500"
+                  style={{ width: `${winProbability.bowlingTeamWinPct}%` }}
+                />
+              </div>
             </div>
           )}
 

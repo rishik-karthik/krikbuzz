@@ -36,3 +36,23 @@ At 100,000 concurrent fans, four bottlenecks emerge in order:
    - *Mitigation*: Use Redis Cluster sharded by `matchId` (or Kafka/NATS JetStream) and batch non-critical updates (e.g. leaderboard snapshots).
 4. **LLM Rate Limits & Cost on Ball Commentary / Ask**: Calling an external LLM on every ball or fan question at 100k scale hits API rate limits.
    - *Mitigation*: Ball commentary is generated once per ball centrally (not per fan) and cached; `POST /api/matches/:id/ask` should cache identical normalized questions in Redis keyed by `(matchId, lastSeq)` with a short TTL.
+
+---
+
+## 4. Historically Calibrated Live Win Predictor (Zero-Latency Math)
+
+`server/src/cricket/winPredictor.js` and `server/src/cricket/historicalData.js` compute live win probabilities in `<1ms` without any external LLM call:
+
+- **DLS Resource Normalization**: A 2D resource-remaining table indexed by wickets lost (`0..10`) and normalized overs remaining fraction (`0.0..1.0`) scales seamlessly across both 5-over `demo` matches and 20-over T20s.
+- **Historical Priors + Self-Calibration**: `historical_matches` in PostgreSQL is seeded with 25 T20/IPL match outcomes and automatically appends each completed `demo` cycle, refreshing the in-memory `avgFirstInningsParRpo` and `chaseWinRate` cache.
+- **What-If Conditional Previews**: For each live delivery, the engine runs the exact `applyBall()` + `computeWinProbability()` pipeline on 4 simulated next-ball outcomes (`dot`, `4`, `6`, `wicket`) so fans see instantaneous conditional probability shifts.
+
+---
+
+## 5. 250ms-Batched Stadium Pulse (Preventing Fan-Out Storms)
+
+If 100,000 fans tap reactions at 2 taps/sec, naive per-tap broadcasting would emit 200,000 Redis Pub/Sub messages/sec and 20 billion WebSocket frames/sec. Instead, `server/src/routes/reactions.js`:
+
+- Enforces a 15-taps/10s rate limit per user/IP/socket (`429` on excess).
+- Aggregates taps in an in-memory per-match counter map (`{ fire, wicket, clap, six }`).
+- Flushes at most **4 frames/sec** (`250ms` tick, skipped when idle) over Redis Pub/Sub as a single `reaction_batch` event with a rolling 10-second `hypeScore` (`0–100`), keeping `type: "ball"` p99 latency unaffected.

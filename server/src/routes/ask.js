@@ -16,6 +16,16 @@ const OUT_OF_SCOPE_PATTERNS = [
 function answerDeterministically(question, facts) {
   const q = question.toLowerCase();
 
+  if (/\b(favored|favourite|favorite|win probability|win percentage|projected score|who is winning)\b/i.test(q)) {
+    const wp = facts.winProbability;
+    if (wp) {
+      return {
+        refused: false,
+        answer: `${wp.battingTeam} has a ${wp.battingTeamWinPct}% win probability vs ${wp.bowlingTeam} at ${wp.bowlingTeamWinPct}% (projected score ${wp.projectedScore}, calibrated on ${wp.calibrationSampleSize} matches). Key factors: ${wp.keyFactors.join('; ')}.`,
+      };
+    }
+  }
+
   for (const pat of OUT_OF_SCOPE_PATTERNS) {
     const m = question.match(pat);
     if (m) {
