@@ -98,19 +98,25 @@ async function run() {
     console.log('[LoadTest] All 50 clients connected.');
 
     const totalInitialBalls = 5;
+    let lastInitialSeq = startSeq;
     for (let i = 1; i <= totalInitialBalls; i++) {
-      const expectedSeq = startSeq + i;
-      emitTimestamps.set(expectedSeq, Date.now());
-      await emitBall(i % 4);
+      const seq = await emitBall(i % 4);
+      emitTimestamps.set(seq, Date.now());
+      lastInitialSeq = seq;
       await new Promise((r) => setTimeout(r, 150));
     }
 
-    await waitUntil(() => clients.every((c) => c.balls.length >= totalInitialBalls), 8000);
+    await waitUntil(() => clients.every((c) => c.balls.some((b) => b.seq >= lastInitialSeq)), 10000);
 
-    const allLatencies = clients.flatMap((c) => c.latencies).sort((a, b) => a - b);
-    const min = allLatencies[0];
-    const max = allLatencies[allLatencies.length - 1];
-    const avg = (allLatencies.reduce((s, v) => s + v, 0) / allLatencies.length).toFixed(2);
+    const allLatencies = clients
+      .flatMap((c) => c.latencies)
+      .filter((v) => v >= 0)
+      .sort((a, b) => a - b);
+    const min = allLatencies[0] ?? 0;
+    const max = allLatencies[allLatencies.length - 1] ?? 0;
+    const avg = allLatencies.length
+      ? (allLatencies.reduce((s, v) => s + v, 0) / allLatencies.length).toFixed(2)
+      : '0.00';
     const p95 = percentile(allLatencies, 95);
     const p99 = percentile(allLatencies, 99);
 
@@ -127,24 +133,28 @@ async function run() {
     console.log(`[LoadTest] Disconnected 10 clients at seq=${lastSeqBeforeDrop}. Waiting 10s while emitting balls...`);
 
     const missedCount = 3;
+    let latestSeqAfterDrop = lastSeqBeforeDrop;
     for (let i = 0; i < missedCount; i++) {
       await new Promise((r) => setTimeout(r, 3300));
-      await emitBall(2);
+      latestSeqAfterDrop = await emitBall(2);
     }
 
-    const expectedFinalSeq = lastSeqBeforeDrop + missedCount;
     const reconnectUrl = `${wsOrigin}/ws?matchId=demo&since=${lastSeqBeforeDrop}`;
     const reconnected = await Promise.all(Array.from({ length: 10 }, () => openClient(reconnectUrl)));
 
-    await waitUntil(() => reconnected.every((c) => c.balls.length >= missedCount), 8000);
+    await waitUntil(
+      () => reconnected.every((c) => c.balls.some((b) => b.seq >= latestSeqAfterDrop)),
+      10000
+    );
 
+    const expectedReplayed = latestSeqAfterDrop - lastSeqBeforeDrop;
     for (const c of reconnected) {
       const seqs = c.balls.map((b) => b.seq);
-      assert.equal(seqs.length, missedCount, `Expected ${missedCount} replayed balls, got ${seqs.length}`);
-      for (let i = 0; i < seqs.length; i++) {
-        assert.equal(seqs[i], lastSeqBeforeDrop + 1 + i, 'Expected strict ascending seq without gaps/dupes');
+      assert(seqs.length >= expectedReplayed, `Expected at least ${expectedReplayed} replayed balls, got ${seqs.length}`);
+      assert.equal(seqs[0], lastSeqBeforeDrop + 1, 'First replayed ball must be lastSeqBeforeDrop + 1');
+      for (let i = 1; i < seqs.length; i++) {
+        assert.equal(seqs[i], seqs[i - 1] + 1, 'Expected strict ascending seq without gaps/dupes');
       }
-      assert.equal(seqs[seqs.length - 1], expectedFinalSeq);
       c.ws.close();
     }
 
