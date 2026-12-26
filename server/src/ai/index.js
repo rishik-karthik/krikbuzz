@@ -1,7 +1,7 @@
 import { getDb } from '../db/index.js';
 import { computeMatchFacts } from './facts.js';
 
-const LLM_TIMEOUT_MS = 2500;
+const LLM_TIMEOUT_MS = 4500;
 const IDLE_WINDOW_MS = 120_000;
 const lastMatchActivity = new Map();
 
@@ -14,7 +14,7 @@ export function isMatchRecentlyActive(matchId = 'demo', windowMs = IDLE_WINDOW_M
   return typeof ts === 'number' && Date.now() - ts <= windowMs;
 }
 
-export async function callLLM(systemPrompt, userPrompt) {
+export async function callLLM(systemPrompt, userPrompt, timeoutMs = LLM_TIMEOUT_MS) {
   const geminiKey = process.env.GEMINI_API_KEY;
   const groqKey = process.env.GROQ_API_KEY;
   const openrouterKey = process.env.OPENROUTER_API_KEY;
@@ -24,7 +24,7 @@ export async function callLLM(systemPrompt, userPrompt) {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LLM_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     if (groqKey) {
@@ -76,7 +76,8 @@ export async function callLLM(systemPrompt, userPrompt) {
     }
 
     if (geminiKey) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`;
+      const model = process.env.GEMINI_MODEL || 'gemini-flash-lite-latest';
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
       const res = await fetch(url, {
         method: 'POST',
         signal: controller.signal,

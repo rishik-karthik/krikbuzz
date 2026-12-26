@@ -164,6 +164,9 @@ export function attachWebSocketHub(httpServer) {
       }
       redisUnsubs.clear();
       channelSubscriptions.clear();
+      for (const ws of wss.clients) {
+        ws.terminate();
+      }
       await new Promise((resolve) => wss.close(resolve));
     },
   };

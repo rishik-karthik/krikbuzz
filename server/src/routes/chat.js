@@ -23,7 +23,8 @@ async function moderateMessage(text) {
 
   const aiVerdict = await callLLM(
     'You are a strict sports chat moderator. Reply ONLY "SAFE" or "BLOCK: <short reason>" if the message contains hate speech, slurs, harassment, threats, or severe toxicity.',
-    text
+    text,
+    1200
   );
   if (aiVerdict && aiVerdict.toUpperCase().startsWith('BLOCK')) {
     const reason = aiVerdict.replace(/^BLOCK\s*:?\s*/i, '').trim() || 'Violates community guidelines.';

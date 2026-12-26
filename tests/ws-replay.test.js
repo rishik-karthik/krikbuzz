@@ -55,7 +55,7 @@ describe('WebSocket Hub, Replay & Async AI Commentary', () => {
     await simulator.stepMatch('demo', { runs: 6, isWicket: false });
 
     await waitFor(() => msgs1.filter((m) => m.type === 'ball').length >= 2);
-    await waitFor(() => msgs1.filter((m) => m.type === 'commentary').length >= 2);
+    await waitFor(() => msgs1.filter((m) => m.type === 'commentary').length >= 2, 6500);
 
     const balls1 = msgs1.filter((m) => m.type === 'ball');
     expect(balls1.map((b) => b.seq)).toEqual([1, 2]);
